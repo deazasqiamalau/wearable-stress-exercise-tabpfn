@@ -1,0 +1,539 @@
+\documentclass[journal]{IEEEtran}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric,arrows.meta,positioning}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{etoolbox}
+\usepackage{hyperref}
+
+\patchcmd{\abstract}{Abstract}{Abstrak}{}{}
+\patchcmd{\IEEEkeywords}{Index Terms}{Kata Kunci}{}{}
+\renewcommand{\refname}{Daftar Pustaka}
+\renewcommand{\figurename}{Gambar}
+\renewcommand{\tablename}{Tabel}
+\floatname{algorithm}{Algoritma}
+\renewcommand{\arraystretch}{1.15}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+
+\title{Klasifikasi Lintas Subjek antara Stres Psikologis Akut dan Latihan Fisik Terstruktur dari Biosinyal Wearable Menggunakan Tabular Foundation Model\\[0.35em]
+\large \textit{Kategori: Athletics \& Sensing Devices}}
+
+\author{Dea~Zasqia~Pasaribu~Malau~dan~Adinda~Muarriva%
+\thanks{Dea Zasqia Pasaribu Malau dan Adinda Muarriva berasal dari Jurusan Informatika, Fakultas Matematika dan Ilmu Pengetahuan Alam, Universitas Syiah Kuala, Banda Aceh, Indonesia.}}
+
+\markboth{Laporan Mega Project Pembelajaran Mesin IEEE, Vol.~1, No.~1, Desember~2026}%
+{Malau dan Muarriva: Klasifikasi Lintas Subjek Stres Akut dan Olahraga Menggunakan TabPFN v2}
+
+\maketitle
+
+\begin{abstract}
+Membedakan stres psikologis akut dari aktivitas fisik terstruktur menggunakan sensor pergelangan tangan merupakan kebutuhan mendesak bagi teknologi pemantauan kesehatan otonom, khususnya sistem Pankreas Buatan (\textit{Artificial Pancreas}, AP) untuk penderita Diabetes Melitus Tipe 1 (T1DM), karena kedua kondisi fisiologis tersebut sama-sama memicu bangkitan sistem saraf simpatis. Penelitian terdahulu umumnya mengandalkan ansambel pohon keputusan dengan skema validasi silang standar yang memicu kebocoran data tingkat subjek (\textit{subject leakage}), mengabaikan dinamika suhu kulit perifer, serta bergantung pada penyaringan korelasi manual dan \textit{oversampling} sintetis. Dalam penelitian ini, kami mengevaluasi kemampuan generalisasi lintas subjek dari \textit{Tabular Prior-data Fitted Network} (TabPFN v2), sebuah \textit{tabular foundation model} berbasis arsitektur \textit{transformer} dengan mekanisme \textit{Bayesian in-context learning} teramortisasi, pada biosinyal multimodal Empatica E4 yang mencakup kondisi istirahat, stres kognitif akut, latihan aerobik, dan lari cepat anaerobik sebanyak 562 segmen protokol dari 36 partisipan dewasa sehat. Dengan memperluas alur ekstraksi fitur sebelumnya, kami mengekstrak 52 deskriptor fisiologis melalui penggabungan 47 fitur standar kardiovaskular, elektrodermal, dan akselerometri triaksial dengan lima fitur baru suhu kulit perifer (\texttt{TEMP.csv}). Kami memadukan diagnostik ruang fitur tak terawasi (\textit{Principal Component Analysis} dan klasterisasi K-Means) bersama validasi ketat \textit{Leave-One-Subject-Out} (LOSO) terhadap lima model pembanding klasikal dan \textit{gradient boosting} (Logistic Regression, RBF-SVM, Random Forest, XGBoost, dan CatBoost). TabPFN v2 mencapai akurasi LOSO empat kelas sebesar \textbf{92,88\%} (\textbf{92,38\%} Macro F1), mengungguli CatBoost sebesar +7,65\% dan XGBoost sebesar +8,54\% tanpa pemangkasan fitur maupun \textit{oversampling}, sekaligus menekan kesalahan alarm palsu dari kondisi istirahat menjadi stres dari 23,5\% menjadi 15,7\% serta menghilangkan kesalahan klasifikasi aerobik menjadi stres sepenuhnya (0,0\%). Studi ablasi modalitas sensor membuktikan bahwa penambahan fitur suhu kulit meningkatkan kinerja LOSO multimodal pada model non-linear (+0,89\% akurasi), sementara atribusi KernelSHAP dan profil latensi multiskenario mengungkap biomarker otonom utama serta mendorong arsitektur penerapan hibrida \textit{edge-to-cloud} dua tingkat.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Deteksi stres psikologis akut, biosinyal wearable, tabular foundation model, TabPFN v2, validasi Leave-One-Subject-Out, Empatica E4, interpretabilitas SHAP.
+\end{IEEEkeywords}
+
+\section{Pendahuluan}
+\IEEEPARstart{P}{endeteksian} gangguan fisiologis secara kontinu dan non-invasif melalui perangkat \textit{wearable} di pergelangan tangan telah berkembang menjadi pilar utama dalam kesehatan digital personal, pemantauan stres preventif, dan sistem kendali terapeutik lingkar tertutup (\textit{closed-loop})~\cite{abdellatif2023,abdellatif2024}. Salah satu penerapan klinis paling berisiko tinggi adalah sistem pengiriman insulin otomatis, atau Pankreas Buatan (\textit{Artificial Pancreas}, AP), bagi pasien Diabetes Melitus Tipe 1 (T1DM)~\cite{askari2022}. Stres psikologis akut dan latihan fisik terstruktur sama-sama memicu lonjakan atau penurunan glukosa darah yang cepat dan signifikan secara klinis, namun keduanya menuntut tindakan pengaturan dosis insulin yang berlawanan. Latihan aerobik intensitas sedang meningkatkan penyerapan glukosa oleh otot rangka secara independen dari insulin melalui translokasi GLUT4 dan menaikkan sensitivitas insulin, sehingga memerlukan penurunan dosis insulin basal atau asupan karbohidrat guna mencegah hipoglikemia. Sebaliknya, stres mental akut mengaktifkan sumbu hipotalamus-hipofisis-adrenal (HPA) dan jalur simpatis-adrenal-medula yang memicu pelepasan epinefrin serta kortisol, sehingga mempercepat glikogenolisis hepatik dan menimbulkan hiperglikemia yang membutuhkan tambahan dosis insulin~\cite{askari2022,abdellatif2024}. Bahkan di dalam ranah aktivitas fisik sendiri, lari cepat anaerobik intensitas tinggi dapat menaikkan kadar glukosa secara sementara akibat lonjakan katekolamin sebelum memicu risiko hipoglikemia tertunda, sehingga klasifikasi empat kelas (istirahat, stres, aerobik, dan anaerobik) menjadi sangat krusial secara klinis~\cite{hongn2025}.
+
+Meskipun dampak metaboliknya berlawanan, memisahkan stres mental dari pengerahan tenaga fisik menggunakan sensor fotopletismografi (PPG) dan sensor elektrodermal pergelangan tangan masih sangat rentan terhadap kesalahan~\cite{hongn2025}. Kedua kondisi tersebut mengaktifkan sistem saraf simpatis secara serentak, yang memicu peningkatan denyut jantung (\textit{heart rate}, HR), penurunan variabilitas denyut jantung (\textit{heart rate variability}, HRV), serta peningkatan sekresi kelenjar keringat ekrin yang terukur melalui aktivitas elektrodermal (\textit{electrodermal activity}, EDA). Akibatnya, model pendeteksi stres yang dilatih hanya pada skenario stres laboratorium dalam posisi diam sering memicu alarm stres palsu saat pengguna berolahraga, sehingga berisiko menyebabkan kelebihan dosis insulin yang membahayakan pada pengendali AP otonom~\cite{abdellatif2023}.
+
+Baru-baru ini, Hongn dkk.~\cite{hongn2025} merilis dataset multimodal Empatica E4 akses terbuka yang menyatukan protokol induksi stres psikologis akut dengan sesi bersepeda aerobik dan anaerobik terstruktur pada 36 partisipan dewasa sehat. Menggunakan \textit{gradient-boosted decision trees} (XGBoost) bersama penyaringan fitur berbasis korelasi dan \textit{oversampling} pada validasi silang 10 lipatan (\textit{10-fold cross-validation}), validasi teknis mereka mencapai akurasi 93\% pada pembedaan biner stres melawan istirahat, 91\% pada aerobik melawan anaerobik, serta 84\% pada klasifikasi empat kelas~\cite{hongn2025}. Secara paralel, Hollmann dkk.~\cite{hollmann2025} memperkenalkan TabPFN v2, sebuah \textit{tabular foundation model} berbasis \textit{transformer} yang dilatih awal pada sekitar 100 juta dataset kausal struktural sintetis dan melakukan inferensi Bayesian hampiran melalui \textit{in-context learning} (ICL) dalam satu kali umpan maju, melampaui kinerja ansambel pohon keputusan yang ditala pada tolok ukur data tabular kecil hingga menengah ($\le 10.000$ baris dan $\le 500$ fitur).
+
+Dalam kategori \textit{Athletics \& Sensing Devices}, penelitian ini melakukan evaluasi empiris ketat terhadap generalisasi lintas subjek, fusi sensor, dan interpretabilitas pada biosinyal \textit{wearable} multimodal (Gambar~\ref{fig:pipeline}). Secara khusus, investigasi kami dipandu oleh empat pertanyaan penelitian berikut:
+\begin{itemize}
+    \item \textbf{RQ1 (Kebocoran Subjek \& Generalisasi):} Sejauh mana validasi silang 10 lipatan standar melebih-lebihkan akurasi klasifikasi empat kelas dibandingkan validasi ketat \textit{Leave-One-Subject-Out} (LOSO), dan mampukah TabPFN v2 meredam penurunan kinerja pada subjek baru dibandingkan model klasikal maupun \textit{boosting}?
+    \item \textbf{RQ2 (Prapemrosesan Minimal):} Apakah TabPFN v2 mampu mempertahankan generalisasi lintas subjek terbaiknya langsung pada fitur biosinyal mentah yang tidak seimbang tanpa penyaringan korelasi ($r \le 0,8$) dan \textit{random oversampling} seperti pada~\cite{hongn2025}?
+    \item \textbf{RQ3 (Fusi Suhu Kulit):} Seberapa besar kontribusi pembeda dari suhu kulit perifer (\texttt{TEMP.csv}), yang sebelumnya dibuang pada~\cite{hongn2025}, baik secara mandiri maupun saat digabungkan dengan fitur kardiovaskular, elektrodermal, dan gerak?
+    \item \textbf{RQ4 (Interpretabilitas \& Kelayakan Waktu Nyata):} Biomarker fisiologis apa saja yang mendorong prediksi stres akut TabPFN v2 berdasarkan KernelSHAP, dan bagaimana kompromi komputasi untuk penerapan waktu nyata pada perangkat \textit{wearable} berdaya terbatas?
+\end{itemize}
+
+\begin{figure*}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    node distance=0.32cm,
+    stage/.style={rectangle, rounded corners=3pt, draw=black!75, thick, fill=blue!5, text width=2.95cm, align=center, minimum height=2.15cm, font=\scriptsize},
+    arrow/.style={-{Stealth[length=2.2mm, width=1.6mm]}, thick, draw=black!75}
+]
+\node[stage] (s1) {\textbf{1. Akuisisi Multimodal}\\Empatica E4 ($n=36$)\\BVP (64\,Hz), HR (1\,Hz)\\EDA (4\,Hz), ACC (32\,Hz)\\\textit{Kebaruan:} TEMP (4\,Hz)};
+\node[stage, right=of s1, fill=teal!6] (s2) {\textbf{2. Segmentasi Protokol}\\Parsing Penanda Waktu\\Eksklusi \texttt{f07, f13}\\562 Segmen Berlabel:\\Stress (234), Aero (120)\\Anaero (106), Rest (102)};
+\node[stage, right=of s2, fill=orange!6] (s3) {\textbf{3. Rekayasa 52 Fitur}\\Chebyshev \& Butterworth\\Welch PSD + Savitzky-Golay\\\textbf{52 Fitur Tabular:}\\47 Standar + 5 Termal};
+\node[stage, right=of s3, fill=purple!6] (s4) {\textbf{4. Pemodelan Dua Jalur}\\PCA + K-Means ($k=4$)\\Validasi Ketat \textbf{LOSO} ($S=36$)\\5 Baseline (LR, SVM, RF,\\XGB, CatBoost) vs. \textbf{TabPFN v2}};
+\node[stage, right=of s4, fill=green!6] (s5) {\textbf{5. Audit \& Penerapan}\\Audit Kebocoran (10-F vs. LOSO)\\Ablasi Sensor \& Praproses\\Biomarker KernelSHAP\\Latensi Edge-to-Cloud};
+
+\draw[arrow] (s1) -- (s2);
+\draw[arrow] (s2) -- (s3);
+\draw[arrow] (s3) -- (s4);
+\draw[arrow] (s4) -- (s5);
+\end{tikzpicture}%
+}
+\caption{Alur metodologi ujung-ke-ujung untuk klasifikasi lintas subjek antara stres psikologis akut dan latihan fisik terstruktur menggunakan biosinyal Empatica E4 dan TabPFN v2.}
+\label{fig:pipeline}
+\end{figure*}
+
+\section{Tinjauan Pustaka}
+\subsection{Pengenalan Stres dan Aktivitas Fisik Berbasis Wearable}
+Dataset komputasi afektif terdahulu umumnya merekam pemicu stres mental dalam kondisi diam, seperti uji warna-kata Stroop, aritmetika mental, dan \textit{Trier Social Stress Test} (TSST), secara terpisah dari sesi latihan fisik terstruktur~\cite{chaptoukaev2023}. Sebagai contoh, StressID~\cite{chaptoukaev2023} menyajikan rekaman multimodal yang kaya untuk stres kognitif dan emosional, tetapi tidak menyertakan faktor perancu berupa olahraga aerobik maupun anaerobik. Dalam pengelolaan gangguan glikemik T1DM, Askari dkk.~\cite{askari2022} serta Abdel-Latif dkk.~\cite{abdellatif2023,abdellatif2024} menegaskan bahwa penggabungan akselerometri triaksial (ACC) dengan sinyal \textit{blood volume pulse} (BVP) dan EDA sangat krusial untuk memisahkan aktivitas fisik tak terduga dari stres psikologis akut, khususnya bila disertai metode kecerdasan buatan yang dapat dijelaskan seperti SHAP~\cite{lundberg2017}. Hongn dkk.~\cite{hongn2025} mengisi kelangkaan tolok ukur publik terpadu tersebut dengan mengumpulkan rekaman Empatica E4 lintas protokol stres kognitif bertahap serta sesi bersepeda aerobik dan anaerobik pada hari terpisah. Namun, validasi teknis mereka masih mengandalkan validasi silang 10 lipatan gabungan, mengabaikan fitur suhu kulit perifer, serta bergantung pada penyaringan korelasi manual dan \textit{random oversampling}.
+
+\begin{table*}[t]
+\centering
+\scriptsize
+\caption{Sintesis Komparatif Literatur Terkait Pengenalan Gangguan Fisiologis Wearable dan Tabular Foundation Model}
+\label{tab:lit_comp}
+\begin{tabularx}{\textwidth}{@{}p{2.65cm}YYYYY@{}}
+\toprule
+\textbf{Studi (Tahun)} & \textbf{Domain \& Modalitas} & \textbf{Kelas Olahraga} & \textbf{Skema Validasi} & \textbf{Model Utama} & \textbf{Interpretabilitas} \\
+\midrule
+Askari dkk. (2022)~\cite{askari2022} & T1DM; PPG, EDA, ACC & Aktivitas fisik & Pemisahan subjek & ML Klasikal & Peringkat fitur \\
+Chaptoukaev dkk. (2023)~\cite{chaptoukaev2023} & StressID; PPG, EDA, ECG & Tidak ada (diam) & Validasi silang & SVM, RF, MLP & Terbatas \\
+Abdel-Latif dkk. (2023)~\cite{abdellatif2023} & T1DM; BVP, EDA, ACC & Aktivitas aerobik & Pemisahan multitugas & ML Ansambel & Parsial \\
+Abdel-Latif dkk. (2024)~\cite{abdellatif2024} & T1DM; BVP, EDA, ACC, TEMP & Diam + aktif & Validasi silang & XAI + Pohon ML & SHAP / LIME \\
+Hongn dkk. (2025)~\cite{hongn2025} & Empatica E4 (BVP, HR, EDA, ACC) & Aerobik \& Anaerobik & 10-Fold CV (bocor) & LR, SVM, RF, XGB & Korelasi saja \\
+Hollmann dkk. (2025)~\cite{hollmann2025} & Tolok ukur OpenML / AMLB & Data tabular umum & 10x acak & TabPFN v2 vs. GBDT & SHAP bawaan \\
+Helli dkk. (2024)~\cite{helli2024} & Pergeseran distribusi temporal & Tabular umum & Holdout temporal & Drift-Resilient TabPFN & Tidak ada \\
+\midrule
+\textbf{Penelitian Ini (2026)} & \textbf{Empatica E4 (+kebaruan TEMP)} & \textbf{Aerobik \& Anaerobik} & \textbf{10-Fold vs. LOSO} & \textbf{TabPFN v2 + 5 Baseline} & \textbf{PCA, K-Means, SHAP} \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsection{Pembelajaran Mesin Klasikal vs. Deep Learning pada Data Tabular}
+Deskriptor fisiologis berjendela waktu secara alami membentuk dataset tabular ringkas yang dicirikan oleh satuan heterogen, distribusi miring, estimasi spektral yang hilang pada segmen pendek, dan ambang keputusan non-linear yang tajam. Evaluasi komparatif berskala besar secara konsisten membuktikan bahwa pohon keputusan \textit{gradient-boosted} (GBDT), termasuk XGBoost, LightGBM, dan CatBoost~\cite{prokhorenkova2018}, mengungguli \textit{multilayer perceptron} konvensional maupun jaringan saraf tabular standar pada dataset berjumlah kurang dari 10.000 sampel~\cite{grinsztajn2022,shwartzziv2022,borisov2024,mcelfresh2024}. Akibatnya, Logistic Regression, RBF-SVM, Random Forest, dan XGBoost tetap menjadi pengklasifikasi utama untuk tabel fitur fisiologis \textit{wearable}~\cite{hongn2025}.
+
+\subsection{Tabular Foundation Model dan In-Context Learning}
+Untuk mengatasi \textit{overfitting} gradien per dataset dan pencarian hiperparameter yang memakan waktu pada tabel kecil, \textit{Prior-data Fitted Networks} (PFN)~\cite{muller2022,hollmann2023} dan TabPFN v2~\cite{hollmann2025} memformulasikan pembelajaran tabular terawasi sebagai inferensi Bayesian teramortisasi. Setelah dilatih awal satu kali pada sekitar 100 juta dataset sintetis dari model kausal struktural (\textit{structural causal models}, SCM), TabPFN v2 menerima baris data latih berlabel bersama sampel uji tak berlabel dalam satu umpan maju melalui mekanisme \textit{two-way cell-wise self-attention} lintas fitur (baris) dan lintas sampel (kolom)~\cite{hollmann2025}. Riset lanjutan menunjukkan ketangguhan terhadap pergeseran distribusi temporal~\cite{helli2024}, dukungan bawaan bagi interpretabilitas SHAP, serta akurasi tanpa penalaan yang tinggi lintas tolok ukur biomedis dan industri.
+
+\subsection{Ringkasan Celah Penelitian}
+Sebagaimana dirangkum pada Tabel~\ref{tab:lit_comp}, terdapat tiga celah penting pada riset sebelumnya: (1) validasi silang 10 lipatan standar pada~\cite{hongn2025} memungkinkan segmen dari individu yang sama berada di himpunan latih dan uji sekaligus (\textit{subject leakage}), sehingga menutupi kesalahan dunia nyata pada pengguna baru; (2) suhu kulit perifer (\texttt{TEMP.csv}), yang membedakan vasokonstriksi simpatis saat stres kognitif dari vasodilatasi kutan selama bersepeda, sepenuhnya dibuang pada~\cite{hongn2025}; dan (3) \textit{tabular foundation model} belum pernah dibandingkan secara sistematis terhadap model klasikal maupun \textit{boosting} pada biosinyal terpadu stres melawan olahraga, sebuah arah biomedis yang secara eksplisit diusulkan dalam~\cite{hollmann2025}.
+
+\section{Dataset dan Alur Pemrosesan Sinyal}
+\subsection{Protokol Dataset, Segmentasi, dan Penyaringan Kualitas}
+Kami memanfaatkan dataset akses terbuka \textit{Wearable Device Dataset from Induced Stress and Structured Exercise Sessions} karya Hongn dkk.~\cite{hongn2025} yang direkam memakai gelang Empatica E4 pada pergelangan tangan non-dominan. Dataset ini mencakup 36 subjek dewasa sehat dalam dua versi protokol berurutan (\texttt{v1}: partisipan \texttt{S01}--\texttt{S18}; \texttt{v2}: partisipan \texttt{f01}--\texttt{f18}) pada sesi terpisah:
+\begin{itemize}
+    \item \textbf{Sesi Stres Akut dan Istirahat:} Partisipan menjalani interval istirahat awal atau pemulihan (3--5~menit) secara bergantian dengan tugas stres kognitif dan sosial (30--150~detik), meliputi uji warna-kata Stroop, aritmetika mental, berbicara di depan umum, serta pemicu stres evaluatif sosial. Mengikuti kendala kualitas terdokumentasi (\texttt{data\_constraints.txt}), rekaman stres \texttt{f07} dan \texttt{f13} dikecualikan karena kontak sensor yang longgar. Untuk interval pemulihan pascastres berdurasi $\ge 170$~detik, hanya paruh kedua blok yang dilabeli \textit{Rest} guna meminimalkan sisa aktivasi simpatis~\cite{hongn2025}.
+    \item \textbf{Sesi Latihan Aerobik:} Partisipan mengayuh sepeda ergometer statis pada blok irama bertingkat (70, 75, 80, dan 85~rpm). Sejalan dengan~\cite{hongn2025}, jendela kondisi tunak 60 detik di bagian tengah setiap blok irama diekstraksi pada 30 partisipan.
+    \item \textbf{Sesi Latihan Anaerobik:} Partisipan melakukan lari cepat (\textit{sprint}) bersepeda maksimal berdurasi 22--55~detik yang diselingi pemulihan pasif untuk menangkap pengerahan tenaga anaerobik puncak pada 32 partisipan.
+\end{itemize}
+
+Segmentasi berbasis penanda waktu (\textit{event tags}) di seluruh rekaman valid (termasuk sesi bersubfolder) menghasilkan tabel multimodal ringkas berisi \textbf{562 segmen berlabel}, sebagaimana dirinci pada Tabel~\ref{tab:dataset}.
+
+\begin{table}[t]
+\centering
+\scriptsize
+\caption{Komposisi Dataset dan Distribusi Segmen Lintas Protokol}
+\label{tab:dataset}
+\begin{tabularx}{\columnwidth}{@{}lcccY@{}}
+\toprule
+\textbf{Kelas} & \textbf{Subj.} & \textbf{Seg.} & \textbf{Porsi} & \textbf{Asal Protokol} \\
+\midrule
+Stress    & 34 & 234 & 41,64\% & Tugas Stroop, aritmetika, pidato \\
+Aerobic   & 30 & 120 & 21,35\% & Tengah 60~d pada 70--85~rpm \\
+Anaerobic & 32 & 106 & 18,86\% & Sprint bersepeda maksimal \\
+Rest      & 34 & 102 & 18,15\% & Kondisi awal \& pemulihan akhir \\
+\midrule
+\textbf{Total} & \textbf{36} & \textbf{562} & \textbf{100,0\%} & \textbf{Multimodal Empatica E4} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Penyaringan Sinyal Multimodal dan Rekayasa 52 Fitur}
+Empatica E4 merekam lima aliran sinyal fisiologis tersinkronisasi dengan frekuensi pencuplikan heterogen: \textit{Blood Volume Pulse} (BVP, $f_s = 64$~Hz), \textit{Heart Rate} (HR, $f_s = 1$~Hz), \textit{Electrodermal Activity} (EDA, $f_s = 4$~Hz), \textit{Triaxial Accelerometry} (ACC, $f_s = 32$~Hz), dan \textit{Skin Temperature} (TEMP, $f_s = 4$~Hz). Untuk setiap segmen sinyal diskret $x[n]$ sepanjang $N$ pada rentang $[t_{\text{awal}}, t_{\text{akhir}}]$, kami menghitung rasio perubahan turunan pertama persentil ke-5 dan ke-95 guna menangkap transisi otonom maupun kinematik mendadak~\cite{hongn2025}:
+\begin{equation}
+\text{CR}_{5}(x) = P_{5}\!\left(\Delta x\right), \quad \text{CR}_{95}(x) = P_{95}\!\left(\Delta x\right),
+\end{equation}
+dengan $\Delta x[n] = x[n+1] - x[n]$. Dari setiap segmen, kami merekayasa \textbf{52 deskriptor} yang terbagi ke dalam lima kelompok sensor (Tabel~\ref{tab:features}):
+
+\begin{enumerate}
+    \item \textbf{BVP dan Variabilitas Denyut Jantung (22 fitur):} Sinyal BVP mentah 64~Hz disaring dengan filter lolos pita (\textit{bandpass}) Chebyshev Tipe~II orde ke-4 tanpa pergeseran fase ($0,5$--$10,0$~Hz, atenuasi \textit{stopband} 20~dB) guna meredam pergeseran garis dasar dan artefak frekuensi tinggi. Puncak sistolik dideteksi dengan jarak refraktori minimum $0,35 f_s$ (batas atas $\approx 171$~bpm) serta prominensi minimum $0,3\,\sigma_{\text{BVP}}$, menghasilkan interval antar-detak $\text{IBI}_k$ pada rentang $[300, 1500]$~ms. Dari $\text{IBI}_k$ dan selisih berurutan $d_k = \text{IBI}_{k+1} - \text{IBI}_k$, dihitung deskriptor HRV domain waktu:
+    \begin{equation}
+    \text{SDNN} = \sqrt{\frac{1}{K-1}\sum_{k=1}^{K}(\text{IBI}_k - \overline{\text{IBI}})^2},
+    \end{equation}
+    \begin{equation}
+    \text{RMSSD} = \sqrt{\frac{1}{K-1}\sum_{k=1}^{K-1} d_k^2},
+    \end{equation}
+    bersama $\text{pNN50} = \frac{100}{K-1}\sum \mathbb{I}(|d_k| > 50\text{~ms})$, $\text{pNN20} = \frac{100}{K-1}\sum \mathbb{I}(|d_k| > 20\text{~ms})$, nilai rerata/minimum/maksimum IBI, serta denyut jantung turunan IBI $\text{HR}_{\text{IBI}} = 60.000 / \overline{\text{IBI}}$. Untuk HRV domain frekuensi, deret $\text{IBI}_k$ diinterpolasi linear pada $4$~Hz, dipusatkan pada nol, dan ditransformasikan melalui \textit{Welch Power Spectral Density} (PSD) $S_{xx}(f)$ guna menghitung daya pita dan frekuensi puncak dominan pada pita VLF ($0$--$0,04$~Hz), LF ($0,04$--$0,15$~Hz), HF ($0,15$--$0,40$~Hz), dan VHF ($0,40$--$2,0$~Hz):
+    \begin{equation}
+    P_{\text{pita}} = \int_{f_{\text{bawah}}}^{f_{\text{atas}}} S_{xx}(f)\,df, \quad \frac{\text{LF}}{\text{HF}} = \frac{P_{\text{LF}}}{P_{\text{HF}} + \epsilon},
+    \end{equation}
+    beserta daya spektral total $P_{\text{tot}}$ dan rasio daya ternormalisasi LF/HF.
+
+    \item \textbf{Denyut Jantung Empatica (4 fitur):} Dari aliran HR 1~Hz bawaan perangkat, dihitung rerata segmen, simpangan baku, $\text{CR}_5$, dan $\text{CR}_{95}$.
+
+    \item \textbf{Aktivitas Elektrodermal (11 fitur):} Sinyal EDA mentah 4~Hz dihaluskan memakai filter lolos rendah Butterworth orde ke-5 tanpa pergeseran fase ($f_c = 1,99$~Hz) dan dipisahkan dengan filter Savitzky-Golay orde kedua (panjang jendela ganjil $W \le 21$ sampel) menjadi tingkat konduktansi kulit tonik yang berubah lambat ($\text{EDA}_{\text{tonic}}$) dan respons konduktansi kulit fasik yang cepat:
+    \begin{equation}
+    \text{EDA}_{\text{phasic}}[n] = \text{EDA}_{\text{filt}}[n] - \text{EDA}_{\text{tonic}}[n].
+    \end{equation}
+    Puncak SCR fasik ($\ge 0,01~\mu\text{S}$, pemisahan minimum $1$~detik) menghasilkan kerapatan puncak SCR $\rho_{\text{SCR}} = N_{\text{puncak}} / (t_{\text{akhir}} - t_{\text{awal}})$, rerata amplitudo puncak, dan amplitudo puncak maksimum.
+
+    \item \textbf{Akselerometri Triaksial (10 fitur):} Nilai mentah tiga sumbu 32~Hz dikonversi ke satuan gravitasi ($1/64g$), lalu magnitudo vektor sesaat dihitung sebagai:
+    \begin{equation}
+    a_{\text{mag}}[n] = \sqrt{a_x[n]^2 + a_y[n]^2 + a_z[n]^2}.
+    \end{equation}
+    Kami mengekstrak rerata dan simpangan baku pada sumbu $x, y, z$ bersama rerata magnitudo, simpangan baku magnitudo, serta $\text{CR}_5/\text{CR}_{95}$.
+
+    \item \textbf{Perluasan Kebaruan Suhu Kulit Perifer (5 fitur):} Guna menangkap vasokonstriksi perifer simpatis saat stres psikologis akut dibandingkan vasodilatasi kutan termoregulasi selama latihan aerobik, kami mengekstrak lima deskriptor termal dari \texttt{TEMP.csv} (4~Hz), yaitu rerata suhu, simpangan baku, $\text{CR}_5$, $\text{CR}_{95}$, serta kemiringan termal linear kuadrat terkecil $\beta_{\text{temp}}$ ($^\circ\text{C/detik}$) terhadap waktu segmen $t_n$:
+    \begin{equation}
+    \beta_{\text{temp}} = \frac{\sum_{n=1}^{N}(t_n - \bar{t})(T[n] - \bar{T})}{\sum_{n=1}^{N}(t_n - \bar{t})^2}.
+    \end{equation}
+\end{enumerate}
+
+\begin{table}[t]
+\centering
+\scriptsize
+\caption{Taksonomi 52 Fitur Fisiologis Multimodal yang Diekstraksi}
+\label{tab:features}
+\begin{tabularx}{\columnwidth}{@{}lclY@{}}
+\toprule
+\textbf{Modalitas} & \textbf{Laju} & \textbf{Fitur} & \textbf{Deskriptor Statistik \& Spektral} \\
+\midrule
+BVP / HRV & 64~Hz & 22 & Rerata/std BVP; min/maks/rerata IBI; HR$_{\text{IBI}}$; SDNN, RMSSD, pNN50, pNN20; daya \& puncak VLF/LF/HF/VHF; daya total; LF$_{\text{norm}}$, HF$_{\text{norm}}$, LF/HF \\
+HR        & 1~Hz  & 4  & Rerata, std, rasio perubahan ke-5 \& ke-95 \\
+EDA       & 4~Hz  & 11 & Rerata/std terfilter; SCL tonik rerata/std/CR$_5$/CR$_{95}$; SCR fasik rerata/std, kerapatan puncak, rerata \& maks amplitudo \\
+ACC       & 32~Hz & 10 & Rerata \& std sumbu $x, y, z$; rerata, std, CR$_5$, CR$_{95}$ magnitudo \\
+TEMP [Baru]& 4~Hz & 5  & Rerata, std, CR$_5$, CR$_{95}$, kemiringan termal linear ($\beta_{\text{temp}}$) \\
+\midrule
+\textbf{Total} & N/A & \textbf{52} & \textbf{47 Fitur Standar + 5 Fitur Suhu Kulit} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Kerangka Pemodelan dan Validasi}
+\subsection{Diagnostik Ruang Fitur Tak Terawasi}
+Sebelum pemodelan terawasi, kami mengevaluasi keterpisahan kelas intrinsik pada ruang fisiologis 52 dimensi memakai \textit{Principal Component Analysis} (PCA) dan klasterisasi K-Means ($k=4$, 20 inisialisasi acak). Deskriptor spektral yang hilang pada jendela lari cepat berdurasi pendek diimputasi menggunakan median kolom dan distandardisasi ke rerata nol serta varians satuan. Kohesi klaster dan kesesuaian terhadap label sebenarnya diukur dengan rerata \textit{Silhouette Score} $s$ dan \textit{Adjusted Rand Index} (ARI):
+\begin{equation}
+s(i) = \frac{b(i) - a(i)}{\max\{a(i),\, b(i)\}},
+\end{equation}
+dengan $a(i)$ menyatakan rerata jarak intra-klaster dan $b(i)$ menyatakan rerata jarak terkecil dari sampel $i$ ke klaster tetangga terdekat.
+
+\subsection{Model Pembanding Terawasi dan Arsitektur TabPFN v2}
+Kami menguji enam pengklasifikasi terawasi dari keluarga model linear, kernel, ansambel pohon keputusan, dan \textit{foundation model} (Tabel~\ref{tab:hyperparams}):
+\begin{itemize}
+    \item \textbf{Model Linear \& Kernel Klasikal:} Regresi Logistik multinomial dengan regularisasi L2 ($\text{max\_iter}=1000$) dan \textit{Support Vector Machine} berbasis kernel radial (RBF-SVM, $C=1,0$, $\gamma=\text{scale}$) pada masukan terimputasi median dan terstandardisasi z-score.
+    \item \textbf{Ansambel Pohon Keputusan:} Random Forest (200 pohon, kriteria Gini), XGBoost (200 pohon, kedalaman 4, laju belajar $\eta = 0,05$, \textit{multi-class log-loss}, mereplikasi~\cite{hongn2025}), dan CatBoost (300 pohon simetris, kedalaman 5, $\eta = 0,05$, mewakili \textit{baseline} klasikal terbaik pada~\cite{hollmann2025,prokhorenkova2018}).
+    \item \textbf{TabPFN v2:} Enkoder \textit{transformer} terlatih awal yang dirancang khusus untuk tabel dua dimensi~\cite{hollmann2025}. Setiap sel tabel dikodekan tersendiri dan diproses melalui atensi antarfitur (lintas kolom pada tiap sampel) bergantian dengan atensi antarsampel (lintas sampel latih, di mana kueri uji hanya memperhatikan kunci dan nilai data latih tanpa saling memengaruhi). Diberikan konteks latih $\mathcal{D}_{\text{latih}} = \{(\mathbf{x}_i, y_i)\}_{i=1}^{N_{\text{tr}}}$ dan vektor uji baru $\mathbf{x}_*$, TabPFN v2 menghampiri distribusi prediktif posterior Bayesian dalam satu umpan maju:
+    \begin{equation}
+    p(y_* \mid \mathbf{x}_*, \mathcal{D}_{\text{latih}}) \approx q_{\theta}\!\left(y_* \mid \mathbf{x}_*, \mathcal{D}_{\text{latih}}\right),
+    \end{equation}
+    serta secara otomatis menangani nilai hilang, transformasi kuantil/pangkat internal, dan ansambel permutasi urutan fitur tanpa pembaruan gradien per dataset.
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\scriptsize
+\caption{Keluarga Model, Alur Prapemrosesan, dan Konfigurasi Hiperparameter}
+\label{tab:hyperparams}
+\begin{tabularx}{\columnwidth}{@{}llY@{}}
+\toprule
+\textbf{Model} & \textbf{Praproses} & \textbf{Hiperparameter Utama \& Paradigma} \\
+\midrule
+LR          & Imp. + Z-Scale & Penalti L2, $C=1,0$, L-BFGS, max\_iter=1000 \\
+RBF-SVM     & Imp. + Z-Scale & Kernel basis radial, $C=1,0$, $\gamma=\text{scale}$ \\
+RF          & Imp. + Z-Scale & 200 pohon, pemisahan Gini, kedalaman penuh \\
+XGBoost     & Imp. + Z-Scale & 200 pohon, kedalaman=4, $\eta=0,05$, mlogloss \\
+CatBoost    & Imp. + Z-Scale & 300 pohon simetris, kedalaman=5, $\eta=0,05$ \\
+TabPFN v2   & Mentah (Asli)  & ICL \textit{2D cell-attention} terlatih awal (tanpa penalaan) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Lingkungan Implementasi dan Protokol Bebas Kebocoran}
+Seluruh eksperimen diimplementasikan dalam Python~3.13 (\texttt{scikit-learn}, \texttt{xgboost}, \texttt{catboost}, \texttt{shap}, \texttt{imbalanced-learn}, serta pustaka resmi \texttt{tabpfn}) dan dijalankan pada GPU NVIDIA Tesla T4 (16~GB VRAM). Mengikuti~\cite{hongn2025}, kami mengevaluasi tiga skenario: (i) klasifikasi biner \textit{Stress vs. Rest} ($N=336$), (ii) biner \textit{Aerobic vs. Anaerobic} ($N=226$), dan (iii) empat kelas \textit{Rest vs. Stress vs. Aerobic vs. Anaerobic} ($N=562$). Algoritma~\ref{alg:loso} merumuskan protokol evaluasi LOSO bebas kebocoran data kami, yang memastikan seluruh parameter imputasi median, penskalaan, maupun \textit{oversampling} acak dihitung murni di dalam setiap lipatan latih. Kami melaporkan \textbf{Accuracy}, \textbf{Macro Precision}, \textbf{Macro Recall}, dan \textbf{Macro F1-score} pada $C$ kelas, disertai selisih kebocoran subjek $\Delta_{\text{bocor}} = \text{Acc}_{\text{LOSO}} - \text{Acc}_{\text{10-Fold}}$:
+\begin{equation}
+\text{Macro F1} = \frac{1}{C}\sum_{c=1}^{C} \frac{2 \cdot \text{Precision}_c \cdot \text{Recall}_c}{\text{Precision}_c + \text{Recall}_c}.
+\end{equation}
+
+\begin{algorithm}[t]
+\caption{Evaluasi Lintas Subjek LOSO Bebas Kebocoran Data}
+\label{alg:loso}
+\footnotesize
+\begin{algorithmic}[1]
+\Require Matriks fitur $\mathbf{X} \in \mathbb{R}^{N \times D}$, label $\mathbf{y}$, ID subjek $\mathbf{g}$, model $f_{\theta}$
+\Ensure Prediksi luar-lipatan $\hat{\mathbf{y}}$, rerata waktu latih $T_{\text{fit}}$, latensi $T_{\text{inf}}$
+\State Inisialisasi $\mathcal{Y}_{\text{true}} \gets \emptyset$, $\mathcal{Y}_{\text{pred}} \gets \emptyset$
+\For{setiap subjek unik $s \in \text{Unik}(\mathbf{g})$}
+    \State $\mathcal{I}_{\text{uji}} \gets \{i : g_i = s\}$, \quad $\mathcal{I}_{\text{latih}} \gets \{i : g_i \neq s\}$
+    \If{$|\text{Unik}(\mathbf{y}[\mathcal{I}_{\text{latih}}])| < C$}
+        \State \textbf{continue}
+    \EndIf
+    \If{$f_{\theta}$ bukan TabPFN v2}
+        \State Hitung imputer median $\mathcal{M}$ dan penskala $\mathcal{S}$ pada $\mathbf{X}[\mathcal{I}_{\text{latih}}]$
+        \State $\tilde{\mathbf{X}}_{\text{latih}} \gets \mathcal{S}(\mathcal{M}(\mathbf{X}[\mathcal{I}_{\text{latih}}]))$, \quad $\tilde{\mathbf{X}}_{\text{uji}} \gets \mathcal{S}(\mathcal{M}(\mathbf{X}[\mathcal{I}_{\text{uji}}]))$
+    \Else
+        \State $\tilde{\mathbf{X}}_{\text{latih}} \gets \mathbf{X}[\mathcal{I}_{\text{latih}}]$, \quad $\tilde{\mathbf{X}}_{\text{uji}} \gets \mathbf{X}[\mathcal{I}_{\text{uji}}]$
+    \EndIf
+    \State Latih $f_{\theta}$ pada $(\tilde{\mathbf{X}}_{\text{latih}}, \mathbf{y}[\mathcal{I}_{\text{latih}}])$ dan catat $t_{\text{fit}}^{(s)}$
+    \State Prediksi $\hat{\mathbf{y}}_{\text{uji}} \gets f_{\theta}(\tilde{\mathbf{X}}_{\text{uji}})$ dan catat latensi per sampel $t_{\text{inf}}^{(s)}$
+    \State Tambahkan $\mathbf{y}[\mathcal{I}_{\text{uji}}]$ ke $\mathcal{Y}_{\text{true}}$ dan $\hat{\mathbf{y}}_{\text{uji}}$ ke $\mathcal{Y}_{\text{pred}}$
+\EndFor
+\State \Return $\text{Accuracy}(\mathcal{Y}_{\text{true}}, \mathcal{Y}_{\text{pred}})$, $\text{MacroF1}(\mathcal{Y}_{\text{true}}, \mathcal{Y}_{\text{pred}})$, $\bar{T}_{\text{fit}}$, $\bar{T}_{\text{inf}}$
+\end{algorithmic}
+\end{algorithm}
+
+\section{Eksperimen dan Hasil}
+\subsection{Klasterisasi Tak Terawasi dan Diagnostik PCA}
+Gambar~\ref{fig:pca} menampilkan proyeksi PCA dua dimensi dari seluruh 562 segmen pada 52 fitur fisiologis terstandardisasi. Dua komponen utama pertama menjelaskan \textbf{33,33\%} total varians (PC1: 19,0\%, PC2: 14,3\%). Klasterisasi K-Means tak terawasi ($k=4$) menghasilkan \textbf{Silhouette Score sebesar 0,1010} dan \textbf{ARI sebesar 0,1271} terhadap label keadaan fisiologis sebenarnya. Secara visual, sprint \textit{Anaerobic} intensitas tinggi dan segmen \textit{Aerobic} sedang hingga berat tersebar ke kanan sepanjang nilai PC1 positif akibat tingginya akselerasi triaksial dan beban kardiovaskular. Sebaliknya, \textit{Stress} dan \textit{Rest} membentuk gugus yang saling bertumpuk erat pada sisi negatif PC1 dan turut bersinggungan dengan segmen \textit{Aerobic} berirama rendah, yang mengonfirmasi bahwa klasterisasi linear tak terawasi tidak mampu memisahkan stres kognitif dari kondisi istirahat atau aktivitas fisik ringan.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\columnwidth]{fig1_pca_clusters.png}
+\caption{Proyeksi PCA dua dimensi dari 52 fitur fisiologis pada kondisi Rest, Stress, Aerobic, dan Anaerobic (PC1: 19,0\%, PC2: 14,3\%, total varians 33,33\%; K-Means Silhouette = 0,1010, ARI = 0,1271).}
+\label{fig:pca}
+\end{figure}
+
+\subsection{Audit Kebocoran Subjek dan Tolok Ukur Utama (E1)}
+Tabel~\ref{tab:main_results} merangkum kinerja klasifikasi di seluruh tiga skenario di bawah validasi ketat LOSO, disertai perbandingan langsung dengan 10-Fold Stratified CV pada skenario empat kelas guna menjawab RQ1.
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\caption{Perbandingan Kinerja Klasifikasi Lintas Skenario Biner dan Empat Kelas pada Validasi 10-Fold CV dan LOSO Ketat}
+\label{tab:main_results}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Model} & \textbf{Accuracy (\%)} & \textbf{Macro Precision (\%)} & \textbf{Macro Recall (\%)} & \textbf{Macro F1 (\%)} \\
+\midrule
+\multicolumn{5}{@{}l}{\textbf{Skenario 1: Klasifikasi Biner Stress vs. Rest (LOSO CV Ketat, $N=336$)}} \\
+Logistic Regression & 86,61 & 84,77 & 82,92 & 83,74 \\
+RBF-SVM             & 86,90 & 87,72 & 80,64 & 83,06 \\
+Random Forest       & 87,20 & 88,36 & 80,86 & 83,39 \\
+XGBoost             & 88,69 & 87,47 & 85,24 & 86,23 \\
+CatBoost            & 87,80 & 86,67 & 83,77 & 85,01 \\
+\textbf{TabPFN v2}  & \textbf{91,07} & \textbf{89,80} & \textbf{88,89} & \textbf{89,32} \\
+\midrule
+\multicolumn{5}{@{}l}{\textbf{Skenario 2: Klasifikasi Biner Latihan Aerobic vs. Anaerobic (LOSO CV Ketat, $N=226$)}} \\
+Logistic Regression & 85,40 & 85,47 & 85,20 & 85,29 \\
+RBF-SVM             & 82,74 & 82,70 & 82,81 & 82,72 \\
+Random Forest       & 88,50 & 88,49 & 88,40 & 88,44 \\
+XGBoost             & 84,96 & 85,06 & 84,73 & 84,84 \\
+CatBoost            & 86,28 & 86,29 & 86,15 & 86,21 \\
+\textbf{TabPFN v2}  & \textbf{95,13} & \textbf{95,14} & \textbf{95,09} & \textbf{95,11} \\
+\midrule
+\multicolumn{5}{@{}l}{\textbf{Skenario 3A: Klasifikasi Empat Kelas (10-Fold Stratified CV dengan Kebocoran Subjek, $N=562$)}} \\
+Logistic Regression & 81,67 & 82,49 & 79,59 & 80,81 \\
+RBF-SVM             & 82,03 & 84,18 & 78,99 & 80,52 \\
+Random Forest       & 88,08 & 88,89 & 85,99 & 87,04 \\
+XGBoost             & 88,79 & 89,08 & 87,21 & 87,94 \\
+CatBoost            & 88,26 & 88,42 & 87,10 & 87,65 \\
+\textbf{TabPFN v2}  & \textbf{93,24} & \textbf{93,55} & \textbf{92,53} & \textbf{92,98} \\
+\midrule
+\multicolumn{5}{@{}l}{\textbf{Skenario 3B: Klasifikasi Empat Kelas (LOSO CV Ketat pada Subjek Baru, $N=562$)}} \\
+Logistic Regression & 78,47 & 78,95 & 77,07 & 77,92 \\
+RBF-SVM             & 77,22 & 79,28 & 74,02 & 75,47 \\
+Random Forest       & 83,63 & 84,72 & 81,31 & 82,54 \\
+XGBoost             & 84,34 & 84,03 & 82,58 & 83,19 \\
+CatBoost            & 85,23 & 85,51 & 83,62 & 84,42 \\
+\textbf{TabPFN v2}  & \textbf{92,88} & \textbf{92,70} & \textbf{92,09} & \textbf{92,38} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Tiga temuan empiris pokok muncul dari Tabel~\ref{tab:main_results}:
+\begin{enumerate}
+    \item \textbf{Kuantifikasi Kebocoran Data Tingkat Subjek:} Membandingkan Skenario~3A (10-Fold CV) dengan Skenario~3B (LOSO CV) mengonfirmasi bias optimisme yang nyata ketika jendela subjek digabungkan secara acak. Setiap model klasikal dan ansambel pohon mengalami penurunan tajam pada subjek baru: RBF-SVM turun sebesar $\Delta_{\text{bocor}} = -4,81\%$ akurasi ($-5,05\%$ Macro F1), Random Forest turun $-4,45\%$ ($-4,50\%$ F1), XGBoost turun $-4,45\%$ ($-4,75\%$ F1), Logistic Regression turun $-3,20\%$ ($-2,89\%$ F1), dan CatBoost turun $-3,03\%$ ($-3,23\%$ F1). Sebaliknya, TabPFN v2 nyaris tidak menunjukkan selisih kebocoran ($\Delta_{\text{bocor}} = \mathbf{-0,36\%}$ akurasi, dari $93,24\%$ ke $92,88\%$, dan $-0,60\%$ Macro F1).
+    \item \textbf{Keunggulan Akurasi Lintas Subjek TabPFN v2:} Pada validasi ketat LOSO, TabPFN v2 mengungguli setiap model di seluruh skenario dan metrik. Pada \textit{Stress vs. Rest}, TabPFN v2 mencatat akurasi \textbf{91,07\%} (\textbf{89,32\%} Macro F1), melampaui XGBoost ($88,69\%$) sebesar $+2,38\%$ akurasi dan $+3,09\%$ Macro F1. Pada \textit{Aerobic vs. Anaerobic}, TabPFN v2 mencapai akurasi \textbf{95,13\%} (\textbf{95,11\%} Macro F1), unggul $+6,63\%$ atas Random Forest ($88,50\%$) dan $+10,17\%$ atas XGBoost ($84,96\%$). Pada skenario LOSO empat kelas, TabPFN v2 meraih \textbf{92,88\%} akurasi (\textbf{92,38\%} Macro F1), mengungguli CatBoost ($85,23\%$) sebesar \textbf{+7,65\%} akurasi (\textbf{+7,96\%} F1) serta XGBoost ($84,34\%$) sebesar \textbf{+8,54\%} akurasi (\textbf{+9,19\%} F1).
+    \item \textbf{Hierarki di Antara Baselines Klasikal:} Sejalan dengan studi tolok ukur tabular~\cite{grinsztajn2022}, GBDT (CatBoost $85,23\%$, XGBoost $84,34\%$) dan Random Forest ($83,63\%$) melampaui Logistic Regression ($78,47\%$) serta kernel RBF-SVM ($77,22\%$) sebesar 5--8 poin persentase pada LOSO empat kelas.
+\end{enumerate}
+
+\subsection{Analisis Matriks Konfusi dan Kesalahan Per Kelas}
+Gambar~\ref{fig:cm} menyajikan matriks konfusi LOSO empat kelas ternormalisasi untuk XGBoost (kiri) dan TabPFN v2 (kanan). XGBoost memperlihatkan dua gugus kesalahan utama: pertama, alarm positif palsu yang tinggi pada fase pemulihan diam, di mana \textbf{23,5\%} segmen \textit{Rest} diklasifikasikan keliru sebagai \textit{Stress} (dan 5,6\% \textit{Stress} menjadi \textit{Rest}) akibat sisa konduktansi kulit tonik dan denyut jantung yang masih tinggi di antara tugas protokol; kedua, kebingungan intensitas olahraga dengan \textbf{14,2\%} sprint \textit{Anaerobic} terklasifikasi sebagai \textit{Aerobic} dan \textbf{11,7\%} blok \textit{Aerobic} terklasifikasi sebagai \textit{Anaerobic}. Dari sudut keselamatan AP, XGBoost juga salah mengklasifikasikan \textbf{6,7\%} blok bersepeda \textit{Aerobic} dan \textbf{1,9\%} sprint \textit{Anaerobic} sebagai \textit{Stress}.
+
+TabPFN v2 menekan seluruh pola kesalahan tersebut secara substansial. Alarm palsu \textit{Rest} menjadi \textit{Stress} turun dari 23,5\% menjadi \textbf{15,7\%}, kesalahan \textit{Anaerobic} menjadi \textit{Aerobic} menyusut dari 14,2\% ke \textbf{4,7\%}, dan \textit{Aerobic} menjadi \textit{Anaerobic} menyusut dari 11,7\% ke \textbf{4,2\%}. Nilai \textit{recall} per kelas melonjak menjadi \textbf{95,8\%} untuk \textit{Aerobic}, \textbf{94,9\%} untuk \textit{Stress}, \textbf{94,3\%} untuk \textit{Anaerobic}, dan \textbf{83,3\%} untuk \textit{Rest}. Paling penting bagi keselamatan klinis, TabPFN v2 mencatat kesalahan \textbf{0,0\%} dari \textit{Aerobic} menjadi \textit{Stress} dan hanya \textbf{0,9\%} dari \textit{Anaerobic} menjadi \textit{Stress}.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.88\textwidth]{fig2_confusion_matrices_loso.png}
+\caption{Matriks konfusi LOSO empat kelas ternormalisasi (\%) yang membandingkan XGBoost (kiri, akurasi 84,34\%) dan TabPFN v2 (kanan, akurasi 92,88\%). TabPFN v2 menekan alarm palsu Rest menjadi Stress dari 23,5\% ke 15,7\%, meniadakan kesalahan Aerobic menjadi Stress (0,0\%), serta meningkatkan recall di seluruh empat kelas.}
+\label{fig:cm}
+\end{figure*}
+
+\subsection{Studi Ablasi Prapemrosesan dan Ketidakseimbangan Kelas (E2)}
+Untuk menjawab RQ2 sekaligus menguji hipotesis prapemrosesan minimal~\cite{hollmann2025}, Tabel~\ref{tab:prep_ablation} membandingkan empat konfigurasi prapemrosesan pada LOSO empat kelas: (1) 52 fitur mentah tanpa \textit{oversampling}, (2) penyaringan korelasi Pearson ($r \le 0,8$) saja, (3) 52 fitur mentah dengan \textit{random oversampling} di dalam lipatan latih, dan (4) alur lengkap Paper~1 (penyaringan korelasi ditambah \textit{random oversampling})~\cite{hongn2025}.
+
+\begin{table}[t]
+\centering
+\scriptsize
+\caption{Ablasi Prapemrosesan pada Akurasi / Macro F1 LOSO Empat Kelas (\%)}
+\label{tab:prep_ablation}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Konfigurasi Prapemrosesan} & \textbf{XGBoost} & \textbf{CatBoost} & \textbf{TabPFN v2} \\
+\midrule
+\textbf{52 Fitur Mentah (Tanpa Oversamp.)} & \textbf{84,34 / 83,19} & 85,23 / 84,42 & \textbf{92,88 / 92,38} \\
+Filter Korelasi ($r \le 0,8$) Saja        & 82,38 / 80,46 & 85,05 / 83,70 & 90,93 / 90,17 \\
+52 Fitur Mentah + Oversampling            & 83,99 / 82,87 & \textbf{86,48 / 85,87} & 91,81 / 91,22 \\
+Alur Paper 1 (Korelasi + Oversamp.)       & 81,49 / 79,58 & 84,34 / 83,16 & 89,68 / 88,75 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Membuang fitur berkorelasi ($r > 0,8$) secara konsisten menurunkan Macro F1 lintas subjek pada semua model (XGBoost $-2,73\%$, CatBoost $-0,72\%$, TabPFN v2 $-2,21\%$), membuktikan bahwa fitur fisiologis berkorelasi (seperti $\text{HR}_{\text{IBI}}$ turunan puncak BVP dibandingkan aliran HR terfilter milik Empatica) menyimpan informasi pelengkap yang tahan artefak. Selain itu, meskipun \textit{random oversampling} sedikit membantu CatBoost ($+1,45\%$ Macro F1), metode ini menurunkan kinerja TabPFN v2 ($-1,16\%$ Macro F1) karena duplikasi baris latih membiasakan prior empiris dan bobot atensi antarsampel dalam ICL. Penerapan alur lengkap Paper~1 menurunkan akurasi TabPFN v2 menjadi 89,68\% (88,75\% Macro F1), memastikan bahwa TabPFN v2 mencapai kinerja puncak langsung pada matriks 52 fitur mentah tanpa pemangkasan fitur maupun penyeimbangan ulang sampel.
+
+\subsection{Studi Ablasi Modalitas Sensor dan Dampak Suhu Kulit (E3)}
+Untuk menjawab RQ3, Tabel~\ref{tab:sensor_ablation} dan Gambar~\ref{fig:sensor} mengevaluasi tiap modalitas sensor Empatica E4 secara terpisah maupun dalam fusi multimodal pada empat keluarga model di skenario LOSO empat kelas.
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\caption{Ablasi Modalitas Sensor pada Akurasi / Macro F1 LOSO Empat Kelas (\%) di Empat Keluarga Model}
+\label{tab:sensor_ablation}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Subset Sensor} & \textbf{Fitur} & \textbf{Logistic Regression} & \textbf{RBF-SVM} & \textbf{XGBoost} & \textbf{TabPFN v2} \\
+\midrule
+1. BVP/HRV + HR Saja                & 26 & 64,41 / 62,42 & 67,97 / 65,64 & 69,57 / 68,23 & 78,29 / 77,79 \\
+2. EDA Saja                         & 11 & 54,98 / 47,88 & 55,69 / 47,77 & 63,17 / 61,92 & 72,42 / 71,95 \\
+3. ACC Saja                         & 10 & 70,28 / 67,09 & 73,49 / 69,27 & 79,00 / 77,69 & 82,56 / 81,51 \\
+4. TEMP Saja (Perluasan Kebaruan)   & 5  & 49,47 / 33,50 & 49,11 / 32,61 & 54,63 / 50,88 & 68,15 / 66,47 \\
+5. Sensor Paper 1 (BVP+EDA+ACC)     & 47 & \textbf{78,65 / 78,25} & \textbf{78,47 / 77,04} & 83,45 / 82,08 & 91,99 / 91,60 \\
+\textbf{6. Multimodal Lengkap (+TEMP)}& \textbf{52} & 78,47 / 77,92 & 77,22 / 75,47 & \textbf{84,34 / 83,19} & \textbf{92,88 / 92,38} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\columnwidth]{fig3_sensor_ablation.png}
+\caption{Ablasi modalitas sensor pada Macro F1 (\%) LOSO empat kelas yang membandingkan Logistic Regression, RBF-SVM, XGBoost, dan TabPFN v2 antar sensor tunggal dan fusi multimodal.}
+\label{fig:sensor}
+\end{figure}
+
+Tiga temuan menonjol teramati pada Tabel~\ref{tab:sensor_ablation}:
+\begin{itemize}
+    \item \textbf{Hierarki Sensor Tunggal:} Akselerometri triaksial (\texttt{ACC}, 10 fitur) memberikan akurasi tunggal tertinggi di semua model (82,56\% pada TabPFN v2) dengan memisahkan tugas mental diam dari irama bersepeda, diikuti sinyal kardiovaskular \texttt{BVP/HRV+HR} (78,29\%), \texttt{EDA} (72,42\%), dan suhu kulit tunggal \texttt{TEMP} (68,15\%). Secara mencolok, hanya dengan lima deskriptor suhu kulit perifer, TabPFN v2 mengungguli XGBoost sebesar \textbf{+13,52\%} akurasi ($68,15\%$ berbanding $54,63\%$) dan Logistic Regression sebesar \textbf{+18,68\%}, mencerminkan kemampuannya menangkap pola termal non-linear yang halus.
+    \item \textbf{Sinergi Fusi Multimodal:} Penggabungan BVP/HRV, HR, EDA, dan ACC (47 fitur) melonjakkan akurasi TabPFN v2 dari 82,56\% (ACC saja) menjadi 91,99\% ($+9,43\%$).
+    \item \textbf{Peningkatan Berbasis Model dari \texttt{TEMP.csv}:} Penambahan lima fitur suhu kulit perifer menaikkan akurasi LOSO empat kelas secara identik sebesar \textbf{+0,89\%} pada kedua model non-linear terbaik: XGBoost naik dari 83,45\% ke 84,34\% ($+1,11\%$ Macro F1) dan TabPFN v2 naik dari 91,99\% ke \textbf{92,88\%} ($+0,78\%$ Macro F1). Sebaliknya, Logistic Regression linear ($-0,18\%$) dan RBF-SVM isotropik ($-1,25\%$) mengalami sedikit penurunan karena suhu kulit dasar bervariasi secara non-linear antarindividu dan perlu dikondisikan secara interaktif terhadap sinyal gerak dan EDA.
+\end{itemize}
+
+\subsection{Atribusi Biomarker Fisiologis dengan SHAP (E4)}
+Untuk menjawab bagian pertama RQ4, Gambar~\ref{fig:shap} menampilkan plot ringkasan KernelSHAP yang memeringkat 12 fitur fisiologis teratas penentu probabilitas kelas \textit{Acute Stress} pada TabPFN v2 untuk partisipan uji baru. Biomarker yang diatribusikan memvalidasi penalaran multimodal yang koheren secara fisiologis di keempat domain sensor:
+\begin{itemize}
+    \item \textbf{Penapisan Gerak Kinematik (\texttt{acc\_mag\_cr\_max}, \texttt{acc\_y\_mean}, \texttt{acc\_x\_std}, \texttt{acc\_mag\_cr\_min}, \texttt{acc\_z\_std}):} Simpangan baku percepatan pergelangan tangan yang rendah (\texttt{acc\_x\_std} dan \texttt{acc\_z\_std} berwarna biru) memberi kontribusi positif kuat ke arah \textit{Stress}, sedangkan varians percepatan tinggi (merah) menekan prediksi stres selama bersepeda.
+    \item \textbf{Stabilitas Termal (\texttt{temp\_std}):} Menempati peringkat kedua secara keseluruhan, fluktuasi suhu kulit perifer yang rendah (\texttt{temp\_std} biru) mendukung deteksi stres akut, sementara ayunan termal besar (merah) akibat latihan intensif meredam alarm stres palsu.
+    \item \textbf{Penanda Kardiovaskular \& Otonom (\texttt{ibi\_min}, \texttt{hrv\_hf\_pow}, \texttt{bvp\_mean}, \texttt{hrv\_sdnn}):} Pemendekan interval detak minimum disertai pergeseran daya vagal frekuensi tinggi (\texttt{hrv\_hf\_pow}) dan variabilitas keseluruhan (\texttt{hrv\_sdnn}) memisahkan bangkitan kognitif dari kondisi istirahat tenang.
+    \item \textbf{Bangkitan Elektrodermal Fasik (\texttt{eda\_phasic\_mean}, \texttt{eda\_scr\_amp\_max}):} Peningkatan rerata konduktansi fasik dan amplitudo puncak SCR yang tajam memberikan konfirmasi simpatis langsung atas stres mental dalam kondisi pergelangan tangan diam.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\columnwidth]{fig4_shap_stress.png}
+\caption{Grafik ringkasan KernelSHAP yang memeringkat 12 fitur fisiologis teratas penentu prediksi TabPFN v2 untuk kelas Acute Stress pada partisipan uji yang belum pernah dilihat model.}
+\label{fig:shap}
+\end{figure}
+
+\subsection{Profil Latensi Komputasi Multiskenario (E5)}
+Untuk menjawab bagian kedua RQ4, Tabel~\ref{tab:latency} menyajikan rerata waktu pelatihan per lipatan dan latensi inferensi per sampel pada ketiga skenario LOSO ($N=226$, $N=336$, dan $N=562$) menggunakan GPU NVIDIA Tesla T4.
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\caption{Profil Latensi Komputasi Multiskenario di Bawah Validasi Ketat LOSO (GPU Tesla T4)}
+\label{tab:latency}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{\textbf{Skenario 1: Stress vs. Rest ($N=336$)}} & \multicolumn{2}{c}{\textbf{Skenario 2: Aero vs. Anaero ($N=226$)}} & \multicolumn{2}{c}{\textbf{Skenario 3B: LOSO 4 Kelas ($N=562$)}} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7}
+\textbf{Model} & \textbf{Rerata Fit (d)} & \textbf{Inf/Sampel (ms)} & \textbf{Rerata Fit (d)} & \textbf{Inf/Sampel (ms)} & \textbf{Rerata Fit (d)} & \textbf{Inf/Sampel (ms)} \\
+\midrule
+Logistic Regression & 0,0206 & 0,037 & 0,0061 & 0,052 & 0,0247 & 0,034 \\
+RBF-SVM             & 0,0278 & 0,055 & 0,0146 & 0,074 & 0,0940 & 0,075 \\
+Random Forest       & 1,0475 & 3,259 & 0,4327 & 2,101 & 0,8194 & 1,260 \\
+XGBoost             & 0,4741 & 0,169 & 0,2992 & 0,204 & 1,9549 & 0,204 \\
+CatBoost            & 1,9575 & 0,075 & 1,6621 & 0,122 & 5,2168 & 0,076 \\
+\textbf{TabPFN v2}  & \textbf{1,1899} & \textbf{46,155} & \textbf{0,7174} & \textbf{52,399} & \textbf{0,7826} & \textbf{66,175} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Sejalan dengan~\cite{hollmann2025}, TabPFN v2 memiliki waktu penyiapan konteks yang cepat pada skenario empat kelas (0,7826~detik per lipatan, $2,5\times$ lebih cepat dari XGBoost dan $6,7\times$ lebih cepat dari CatBoost) karena tidak menjalankan pembaruan pohon secara iteratif. Namun, latensi inferensi per sampelnya meningkat mengikuti ukuran konteks latih dari 46,155~ms ($N=336$) menjadi \textbf{66,175~ms} ($N=562$), yakni $\approx 870\times$ lebih lambat saat inferensi dibandingkan CatBoost (0,076~ms) dan $\approx 324\times$ lebih lambat dibandingkan XGBoost (0,204~ms).
+
+\section{Pembahasan}
+\subsection{Mengapa In-Context Learning Meredam Pergeseran Garis Dasar Antarsubjek}
+Kendala mendasar dalam komputasi fisiologis adalah pergeseran garis dasar antarsubjek (\textit{inter-subject baseline drift}), yakni variasi alami denyut jantung istirahat, konduktansi kulit tonik dasar, dan suhu kulit perifer antarindividu akibat perbedaan kebugaran kardiovaskular, usia, hidrasi, dan reaktivitas otonom. Ansambel pohon keputusan mempartisi ruang tabular memakai pemisahan kaku sejajar sumbu yang dipelajari dari populasi latih, sehingga mudah meleset ketika menghadapi pengguna baru yang denyut jantung istirahatnya beririsan dengan rentang stres partisipan lain. Sebaliknya, mekanisme \textit{two-way cell attention} pada TabPFN v2 mengevaluasi setiap kueri baru secara bersama terhadap keseluruhan distribusi subjek latih, yang secara efektif menjalankan inferensi Bayesian non-parametrik mulus di atas prototipe fisiologis yang sepadan~\cite{hollmann2025}. Hal inilah yang menjelaskan mengapa TabPFN v2 hanya mengalami selisih kebocoran $-0,36\%$ pada LOSO sementara model konvensional kehilangan 3,03\% hingga 4,81\% akurasi.
+
+\subsection{Implikasi Keselamatan Klinis bagi Pengendali Pankreas Buatan}
+Dalam pengiriman insulin lingkar tertutup bagi pasien T1DM, deteksi stres positif palsu selama latihan fisik aktif berpotensi memicu hipoglikemia berat karena pemberian bolus insulin stres yang keliru memperparah penurunan glukosa darah akibat olahraga~\cite{askari2022,abdellatif2024}. TabPFN v2 mencapai \textit{recall} \textbf{94,9\%} pada stres psikologis akut sambil menjaga alarm palsu aerobik menjadi stres sebesar \textbf{0,0\%} dan anaerobik menjadi stres sebesar \textbf{0,9\%} (Gambar~\ref{fig:cm}). Profil kesalahan asimetris ini selaras langsung dengan tuntutan keselamatan klinis pada sistem pengendali glikemik otonom.
+
+\subsection{Arsitektur Distilasi Hibrida Edge-to-Cloud Dua Tingkat}
+Karena kompleksitas atensi TabPFN v2 berskala kuadratik terhadap ukuran konteks $O(N_{\text{tr}}^2 + M^2)$~\cite{hollmann2025}, menjalankan atensi \textit{transformer} penuh secara kontinu pada mikrokontroler \textit{wearable} berdaya baterai terbatas belum praktis. Meski demikian, pengukuran latensi kami (Tabel~\ref{tab:latency}) menunjukkan bahwa 66,2~ms per jendela 60 detik sangat ringan bagi platform kesehatan terhubung ponsel pintar atau awan yang memperbarui keputusan setiap 1--5~menit. Untuk perangkat pergelangan tangan mandiri berdaya sangat rendah, kami mengusulkan \textbf{Arsitektur Distilasi Hibrida Edge-to-Cloud} dua tingkat:
+\begin{enumerate}
+    \item \textbf{Tingkat 1 (Model Murid Edge pada Perangkat):} Pengklasifikasi murid CatBoost atau XGBoost ringan berjalan kontinu pada gelang sensor atau ponsel pendamping dalam waktu $< 0,21$~ms per jendela fisiologis guna menghasilkan peringatan gangguan seketika dengan konsumsi energi minimal.
+    \item \textbf{Tingkat 2 (Kalibrasi Model Guru pada Cloud/Saat Pengisian Daya):} Saat pengisian daya malam hari atau sinkronisasi berkala, TabPFN v2 memproses jendela biosinyal pengguna yang baru terkumpul pada server GPU (66,2~ms per jendela) dan mendistilasi target probabilitas lunak terkalibrasi guna mempersonalisasi model murid ringan di perangkat.
+\end{enumerate}
+
+\subsection{Privasi, Eksekusi Lokal, dan Penapisan Ketidakpastian}
+Pemantauan biomedis kontinu menuntut perlindungan privasi pasien dan keselamatan keputusan yang ketat. Berbeda dari alur \textit{deep learning} awan yang mengunggah bentuk gelombang biometrik mentah, TabPFN v2 beroperasi murni pada deskriptor statistik ringkas serta mendukung eksekusi bobot lokal sepenuhnya setelah diunduh, sehingga tabel pasien tidak perlu keluar dari infrastruktur klinis. Selain itu, karena TabPFN v2 menghasilkan probabilitas kelas posterior yang terkalibrasi, pengendali AP dapat memasang ambang batas ketidakpastian sehingga jendela pemulihan pascastres yang ambigu diarahkan ke pemberian insulin basal konservatif alih-alih koreksi bolus agresif.
+
+\subsection{Keterbatasan Metodologis}
+Tiga keterbatasan perlu diperhatikan pada studi mendatang. Pertama, klasifikasi dilakukan pada blok kejadian yang telah disegmentasi sesuai protokol, bukan jendela geser kontinu (\textit{sliding window}) dengan transisi asinkron antara istirahat, stres kognitif, dan awal olahraga. Kedua, kohort Empatica E4 terdiri atas 36 dewasa muda sehat pada sesi laboratorium terkendali, sehingga validasi eksternal pada pasien T1DM dalam kehidupan bebas tetap mutlak diperlukan sebelum integrasi klinis. Ketiga, suhu ruang ambien serta faktor perancu harian (seperti asupan kafein atau perubahan postur) tidak dicatat dalam dataset, padahal keduanya dapat memengaruhi garis dasar suhu kulit perifer di dunia nyata.
+
+\section{Kesimpulan dan Penelitian Lanjutan}
+Penelitian ini menyajikan tolok ukur lintas subjek yang ketat terhadap \textit{tabular foundation model} TabPFN v2 dalam membedakan stres psikologis akut dari latihan aerobik dan anaerobik menggunakan biosinyal multimodal Empatica E4. Pada 562 segmen protokol di bawah validasi ketat \textit{Leave-One-Subject-Out}, TabPFN v2 meraih akurasi \textbf{91,07\%} pada klasifikasi biner \textit{Stress vs. Rest}, \textbf{95,13\%} pada \textit{Aerobic vs. Anaerobic}, dan \textbf{92,88\%} (\textbf{92,38\%} Macro F1) pada klasifikasi empat kelas, melampaui CatBoost sebesar +7,65\% dan XGBoost sebesar +8,54\% dengan selisih kebocoran subjek mendekati nol ($-0,36\%$). Studi ablasi membuktikan bahwa TabPFN v2 mencapai kinerja puncak langsung pada fitur multimodal mentah tanpa penyaringan korelasi maupun \textit{oversampling}, dan penambahan lima deskriptor suhu kulit perifer (\texttt{TEMP.csv}) meningkatkan akurasi LOSO multimodal sebesar +0,89\% pada model non-linear. Analisis KernelSHAP mengonfirmasi ketergantungan model yang logis secara fisiologis pada penapisan gerak, stabilitas termal, HRV, dan respons elektrodermal fasik.
+
+Penelitian lanjutan akan diarahkan pada empat pengembangan konkret: (1) deteksi kejadian berbasis jendela geser kontinu untuk mengukur jeda deteksi awal saat transisi antar kondisi fisiologis; (2) evaluasi \textit{Drift-Resilient TabPFN}~\cite{helli2024} pada rekaman longitudinal multi-hari pasien T1DM dalam aktivitas harian bebas; (3) pengujian representasi \textit{embedding} lapisan akhir TabPFN v2 untuk eksplorasi tak terawasi kondisi fisiologis; serta (4) implementasi distilasi pengetahuan dari TabPFN v2 ke CatBoost pada mikrokontroler \textit{wearable} tertanam.
+
+\section*{Kontribusi Penulis}
+\textbf{Dea Zasqia Pasaribu Malau} merancang dan mengimplementasikan alur prapemrosesan sinyal multimodal Empatica E4 serta ekstraksi 52 fitur (termasuk perluasan fitur \texttt{TEMP.csv}), menjalankan diagnostik PCA dan klasterisasi K-Means tak terawasi, serta memimpin penyusunan bagian metodologi dan pembahasan. \textbf{Adinda Muarriva} mengimplementasikan model pembanding klasikal dan \textit{gradient boosting} (LR, RBF-SVM, RF, XGBoost, CatBoost), menjalankan tolok ukur LOSO TabPFN v2, studi ablasi prapemrosesan dan sensor, atribusi KernelSHAP, serta profil latensi, dan memimpin penyusunan tinjauan pustaka serta sintesis hasil eksperimen. Kedua penulis telah meninjau dan menyetujui naskah akhir ini.
+
+\begin{thebibliography}{15}
+
+\bibitem{hongn2025}
+A.~Hongn, F.~Bosch, L.~E. Prado, J.~M. Ferr{\'a}ndez, dan M.~P. Bonomini, ``Wearable physiological signals under acute stress and exercise conditions,'' \textit{Scientific Data}, vol.~12, hlm.~520, 2025.
+
+\bibitem{hollmann2025}
+N.~Hollmann, S.~M{\"u}ller, L.~Purucker, A.~Krishnakumar, M.~K{\"o}rfer, S.~B. Hoo, R.~T. Schirrmeister, dan F.~Hutter, ``Accurate predictions on small data with a tabular foundation model,'' \textit{Nature}, vol.~637, hlm.~319--326, 2025.
+
+\bibitem{abdellatif2023}
+M.~Abdel-Latif \textit{dkk.}, ``Multi-task classification of physical activity and acute psychological stress for advanced diabetes treatment,'' \textit{Signals}, vol.~4, hlm.~167--192, 2023.
+
+\bibitem{abdellatif2024}
+M.~M. Abdel-Latif \textit{dkk.}, ``Acute psychological stress detection using explainable artificial intelligence for automated insulin delivery,'' \textit{Signals}, vol.~5, hlm.~494--507, 2024.
+
+\bibitem{askari2022}
+M.~R. Askari, M.~Abdel-Latif, M.~Rashid, M.~Sevil, dan A.~Cinar, ``Detection and classification of unannounced physical activities and acute psychological stress events for interventions in diabetes treatment,'' \textit{Algorithms}, vol.~15, no.~10, 2022.
+
+\bibitem{chaptoukaev2023}
+H.~Chaptoukaev \textit{dkk.}, ``StressID: A multimodal dataset for stress identification,'' dalam \textit{Adv. Neural Inf. Process. Syst. (NeurIPS)}, vol.~36, hlm.~29798--29811, 2023.
+
+\bibitem{muller2022}
+S.~M{\"u}ller, N.~Hollmann, S.~Pineda-Arango, J.~Grabocka, dan F.~Hutter, ``Transformers can do Bayesian inference,'' dalam \textit{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2022.
+
+\bibitem{hollmann2023}
+N.~Hollmann, S.~M{\"u}ller, K.~Eggensperger, dan F.~Hutter, ``TabPFN: A transformer that solves small tabular classification problems in a second,'' dalam \textit{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2023.
+
+\bibitem{borisov2024}
+V.~Borisov \textit{dkk.}, ``Deep neural networks and tabular data: A survey,'' \textit{IEEE Trans. Neural Netw. Learn. Syst.}, vol.~35, hlm.~7499--7519, 2024.
+
+\bibitem{grinsztajn2022}
+L.~Grinsztajn, E.~Oyallon, dan G.~Varoquaux, ``Why do tree-based models still outperform deep learning on typical tabular data?'' dalam \textit{Adv. Neural Inf. Process. Syst. (NeurIPS)}, vol.~35, hlm.~507--520, 2022.
+
+\bibitem{mcelfresh2024}
+D.~McElfresh \textit{dkk.}, ``When do neural nets outperform boosted trees on tabular data?'' dalam \textit{Adv. Neural Inf. Process. Syst. (NeurIPS)}, vol.~36, hlm.~76336--76369, 2024.
+
+\bibitem{shwartzziv2022}
+R.~Shwartz-Ziv dan A.~Armon, ``Tabular data: Deep learning is not all you need,'' \textit{Inf. Fusion}, vol.~81, hlm.~84--90, 2022.
+
+\bibitem{helli2024}
+K.~Helli, D.~Schnurr, N.~Hollmann, S.~M{\"u}ller, dan F.~Hutter, ``Drift-resilient TabPFN: In-context learning temporal distribution shifts on tabular data,'' dalam \textit{Adv. Neural Inf. Process. Syst. (NeurIPS)}, 2024.
+
+\bibitem{lundberg2017}
+S.~M. Lundberg dan S.-I. Lee, ``A unified approach to interpreting model predictions,'' dalam \textit{Adv. Neural Inf. Process. Syst. (NeurIPS)}, vol.~30, hlm.~4765--4774, 2017.
+
+\bibitem{prokhorenkova2018}
+L.~Prokhorenkova, G.~Gusev, A.~Vorobev, A.~V. Dorogush, dan A.~Gulin, ``CatBoost: Unbiased boosting with categorical features,'' dalam \textit{Adv. Neural Inf. Process. Syst. (NeurIPS)}, vol.~31, hlm.~6638--6648, 2018.
+
+\end{thebibliography}
+
+\end{document}
